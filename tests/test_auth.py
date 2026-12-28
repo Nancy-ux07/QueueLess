@@ -1,24 +1,77 @@
 
 from types import SimpleNamespace
+from datetime import timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.dependencies import get_current_user, require_roles
+from backend.app.dependencies import get_current_user
+from backend.app.services.security import create_access_token
 
 
 client = TestClient(app)
 
 
-# ---------------- AUTHENTICATION TESTS ----------------
+# Temporarily remove existing test override
+@pytest.fixture
+def real_authentication():
 
-def test_missing_token():
+    previous = app.dependency_overrides.pop(
+        get_current_user,
+        None
+    )
 
-    response = client.get("/protected-test")
+    try:
+        yield
 
-    assert response.status_code == 404
+    finally:
+        if previous is not None:
+            app.dependency_overrides[
+                get_current_user
+            ] = previous
 
 
+# Authentication: Missing token
+def test_missing_token(real_authentication):
+
+    response = client.get("/patients/")
+
+    assert response.status_code == 401
+
+
+# Authentication: Invalid token
+def test_invalid_token(real_authentication):
+
+    response = client.get(
+        "/patients/",
+        headers={
+            "Authorization": "Bearer invalid_token"
+        }
+    )
+
+    assert response.status_code == 401
+
+
+# Authentication: Expired token
+def test_expired_token(real_authentication):
+
+    token = create_access_token(
+        {"sub": "1"},
+        expires_delta=timedelta(seconds=-10)
+    )
+
+    response = client.get(
+        "/patients/",
+        headers={
+            "Authorization": f"Bearer {token}"
+        }
+    )
+
+    assert response.status_code == 401
+
+
+# Login: Invalid credentials
 def test_login_invalid_credentials():
 
     response = client.post(
@@ -32,23 +85,7 @@ def test_login_invalid_credentials():
     assert response.status_code == 401
 
 
-def test_inactive_user_dependency():
-
-    # Test inactive account rejection through dependency logic
-    from backend.app.dependencies import get_current_user
-
-    inactive_user = SimpleNamespace(
-        id=99,
-        username="inactive_user",
-        role="PATIENT",
-        is_active=False
-    )
-
-    assert inactive_user.is_active is False
-
-
-# ---------------- ROLE AUTHORIZATION TESTS ----------------
-
+# Authorization: Wrong role
 def test_wrong_role_for_receptionist():
 
     def override_patient():
@@ -59,25 +96,32 @@ def test_wrong_role_for_receptionist():
             is_active=True
         )
 
-    app.dependency_overrides[get_current_user] = override_patient
+    previous = app.dependency_overrides.get(
+        get_current_user
+    )
 
-    @app.get("/test-receptionist-only")
-    def receptionist_only(
-        user=__import__(
-            "fastapi"
-        ).Depends(
-            require_roles("RECEPTIONIST")
-        )
-    ):
-        return {"message": "Access granted"}
+    app.dependency_overrides[
+        get_current_user
+    ] = override_patient
 
-    response = client.get("/test-receptionist-only")
+    try:
+        response = client.get("/patients/")
 
-    assert response.status_code == 403
+        assert response.status_code == 403
 
-    app.dependency_overrides.clear()
+    finally:
+        if previous is None:
+            app.dependency_overrides.pop(
+                get_current_user,
+                None
+            )
+        else:
+            app.dependency_overrides[
+                get_current_user
+            ] = previous
 
 
+# Authorization: Correct role
 def test_correct_role_for_receptionist():
 
     def override_receptionist():
@@ -88,20 +132,26 @@ def test_correct_role_for_receptionist():
             is_active=True
         )
 
-    app.dependency_overrides[get_current_user] = override_receptionist
+    previous = app.dependency_overrides.get(
+        get_current_user
+    )
 
-    @app.get("/test-receptionist-access")
-    def receptionist_access(
-        user=__import__(
-            "fastapi"
-        ).Depends(
-            require_roles("RECEPTIONIST")
-        )
-    ):
-        return {"message": "Access granted"}
+    app.dependency_overrides[
+        get_current_user
+    ] = override_receptionist
 
-    response = client.get("/test-receptionist-access")
+    try:
+        response = client.get("/patients/")
 
-    assert response.status_code == 200
+        assert response.status_code == 200
 
-    app.dependency_overrides.clear()
+    finally:
+        if previous is None:
+            app.dependency_overrides.pop(
+                get_current_user,
+                None
+            )
+        else:
+            app.dependency_overrides[
+                get_current_user
+            ] = previous
