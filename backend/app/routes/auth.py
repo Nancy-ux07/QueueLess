@@ -1,5 +1,9 @@
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import time
+import threading
+from collections import defaultdict, deque
+
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -18,16 +22,103 @@ router = APIRouter(
 )
 
 
+# Rate limiting configuration
+MAX_FAILED_ATTEMPTS = 5
+ATTEMPT_WINDOW = 60
+LOCKOUT_DURATION = 60
+
+# Store failed attempts per client IP
+failed_attempts = defaultdict(deque)
+locked_clients = {}
+
+rate_limit_lock = threading.Lock()
+
+
+def check_rate_limit(client_ip: str):
+
+    current_time = time.monotonic()
+
+    with rate_limit_lock:
+
+        # Check existing lockout
+        lock_until = locked_clients.get(client_ip)
+
+        if lock_until and current_time < lock_until:
+            retry_after = int(lock_until - current_time) + 1
+
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many login attempts. Try again in {retry_after} seconds."
+            )
+
+        # Remove expired lockout
+        if lock_until:
+            locked_clients.pop(client_ip, None)
+            failed_attempts.pop(client_ip, None)
+
+        attempts = failed_attempts[client_ip]
+
+        # Remove attempts older than the time window
+        while attempts and current_time - attempts[0] > ATTEMPT_WINDOW:
+            attempts.popleft()
+
+        if len(attempts) >= MAX_FAILED_ATTEMPTS:
+            locked_clients[client_ip] = (
+                current_time + LOCKOUT_DURATION
+            )
+
+            raise HTTPException(
+                status_code=429,
+                detail="Too many login attempts. Try again later."
+            )
+
+
+def record_failed_attempt(client_ip: str):
+
+    current_time = time.monotonic()
+
+    with rate_limit_lock:
+
+        attempts = failed_attempts[client_ip]
+
+        while attempts and current_time - attempts[0] > ATTEMPT_WINDOW:
+            attempts.popleft()
+
+        attempts.append(current_time)
+
+        if len(attempts) >= MAX_FAILED_ATTEMPTS:
+            locked_clients[client_ip] = (
+                current_time + LOCKOUT_DURATION
+            )
+
+
+def clear_failed_attempts(client_ip: str):
+
+    with rate_limit_lock:
+        failed_attempts.pop(client_ip, None)
+        locked_clients.pop(client_ip, None)
+
+
 @router.post(
     "/login",
     response_model=TokenResponse
 )
 def login(
     credentials: LoginRequest,
+    request: Request,
     db: Session = Depends(get_db)
 ):
 
+    client_ip = (
+        request.client.host
+        if request.client
+        else "unknown"
+    )
+
+    check_rate_limit(client_ip)
+
     try:
+
         user = db.query(User).filter(
             User.username == credentials.username
         ).first()
@@ -36,6 +127,9 @@ def login(
             credentials.password,
             user.password_hash
         ):
+
+            record_failed_attempt(client_ip)
+
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid username or password"
@@ -46,6 +140,8 @@ def login(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Account is inactive"
             )
+
+        clear_failed_attempts(client_ip)
 
         access_token = create_access_token({
             "sub": str(user.id),

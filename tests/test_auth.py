@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from backend.app.main import app
 from backend.app.dependencies import get_current_user
 from backend.app.services.security import create_access_token
-
+from backend.app.routes.auth import clear_failed_attempts
 
 client = TestClient(app)
 
@@ -155,3 +155,36 @@ def test_correct_role_for_receptionist():
             app.dependency_overrides[
                 get_current_user
             ] = previous
+def test_login_rate_limit():
+
+    client_ip = "testclient"
+
+    # Ensure clean rate-limit state
+    clear_failed_attempts(client_ip)
+
+    try:
+        # First 5 attempts should fail normally
+        for _ in range(5):
+            response = client.post(
+                "/auth/login",
+                json={
+                    "username": "wrong_user",
+                    "password": "WrongPassword123!"
+                }
+            )
+
+            assert response.status_code == 401
+
+        # Next attempt should be blocked
+        response = client.post(
+            "/auth/login",
+            json={
+                "username": "wrong_user",
+                "password": "WrongPassword123!"
+            }
+        )
+
+        assert response.status_code == 429
+
+    finally:
+        clear_failed_attempts(client_ip)
