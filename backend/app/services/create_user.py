@@ -7,7 +7,7 @@ from backend.app.database import SessionLocal
 from backend.app.models.user import User
 from backend.app.models.patient import Patient
 from backend.app.services.security import hash_password
-
+from backend.app.models.token import Token
 
 ALLOWED_ROLES = {
     "PATIENT",

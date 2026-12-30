@@ -185,13 +185,16 @@ async def generate_token(
 
         today = date.today()
 
-        last_token = db.query(
-            func.max(Token.token_number)
-        ).filter(
+        latest_token = db.query(Token).filter(
             Token.token_date == today
-        ).scalar()
+        ).order_by(
+            Token.token_number.desc()
+        ).with_for_update().first()
 
-        next_token_number = (last_token or 0) + 1
+        next_token_number = (
+            latest_token.token_number + 1
+            if latest_token else 1
+        )
 
         new_token = Token(
             patient_id=patient_id,
@@ -325,9 +328,10 @@ async def complete_consultation(
         token.status = "COMPLETED"
         token.completed_at = datetime.now()
 
-        duration = (
-            token.completed_at - token.started_at
-        ).total_seconds() / 60
+        duration = max(
+            0.0,
+            (token.completed_at - token.started_at).total_seconds() / 60
+        )
 
         db.commit()
         db.refresh(token)

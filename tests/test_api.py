@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 
 from types import SimpleNamespace
 
@@ -499,3 +500,49 @@ def test_resume_queue():
     status_response = client.get("/queue/status")
 
     assert status_response.json()["status"] == "RUNNING"
+
+# ---------------- CONCURRENT TOKEN GENERATION TEST ----------------
+
+def test_concurrent_token_generation():
+
+    set_test_role("RECEPTIONIST")
+
+    # Create one patient
+    patient_response = client.post(
+        "/patients/",
+        json={
+            "patient_name": "Concurrent Test Patient",
+            "phone_number": "9876543299"
+        }
+    )
+
+    assert patient_response.status_code == 201
+
+    patient_id = patient_response.json()["id"]
+
+    # Send 5 requests simultaneously
+    def generate_token():
+        return client.post(f"/tokens/{patient_id}")
+
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        responses = list(
+            executor.map(
+                lambda _: generate_token(),
+                range(5)
+            )
+        )
+
+    # All requests must succeed
+    assert all(response.status_code == 201 for response in responses)
+
+    # Extract generated token numbers
+    token_numbers = [
+        response.json()["token_number"]
+        for response in responses
+    ]
+
+    # No duplicate token numbers
+    assert len(set(token_numbers)) == 5
+
+    # Numbers must be sequential
+    assert sorted(token_numbers) == [1, 2, 3, 4, 5]
