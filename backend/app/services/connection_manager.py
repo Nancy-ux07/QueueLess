@@ -12,9 +12,15 @@ class ConnectionManager:
         self._lock = asyncio.Lock()
 
     # Connect a new client
-    async def connect(self, websocket: WebSocket):
+    async def connect(
+        self,
+        websocket: WebSocket,
+        *,
+        accept: bool = True
+    ):
 
-        await websocket.accept()
+        if accept:
+            await websocket.accept()
 
         async with self._lock:
             self.active_connections.add(websocket)

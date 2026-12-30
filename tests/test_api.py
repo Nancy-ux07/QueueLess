@@ -430,6 +430,8 @@ def test_get_queue_status():
 
 def test_pause_queue():
 
+    set_test_role("DOCTOR")
+
     response = client.post("/queue/pause")
 
     assert response.status_code == 200
@@ -438,8 +440,40 @@ def test_pause_queue():
 
     status_response = client.get("/queue/status")
 
+    assert status_response.status_code == 200
     assert status_response.json()["status"] == "PAUSED"
 
+    set_test_role("RECEPTIONIST")
+def test_only_doctor_can_control_queue():
+
+    # Receptionist should not control queue
+    set_test_role("RECEPTIONIST")
+
+    response = client.post("/queue/pause")
+    assert response.status_code == 403
+
+    response = client.post("/queue/resume")
+    assert response.status_code == 403
+
+    # Patient should not control queue
+    set_test_role("PATIENT")
+
+    response = client.post("/queue/pause")
+    assert response.status_code == 403
+
+    response = client.post("/queue/resume")
+    assert response.status_code == 403
+
+    # Doctor should be allowed
+    set_test_role("DOCTOR")
+
+    response = client.post("/queue/pause")
+    assert response.status_code == 200
+
+    response = client.post("/queue/resume")
+    assert response.status_code == 200
+
+    set_test_role("RECEPTIONIST")
 
 def test_call_next_while_paused():
 

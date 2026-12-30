@@ -1,12 +1,14 @@
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.database import get_db
+from backend.app.dependencies import require_roles
 from backend.app.models.queue_control import QueueControl
+from backend.app.models.user import User
 from backend.app.services.connection_manager import manager
 
 
@@ -37,7 +39,10 @@ def get_queue_control(db: Session):
 
 @router.get("/status")
 def get_queue_status(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("RECEPTIONIST", "DOCTOR")
+    )
 ):
 
     try:
@@ -72,11 +77,13 @@ def get_queue_status(
 
 @router.post("/pause")
 async def pause_queue(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("DOCTOR")
+    )
 ):
 
     try:
-        # Lock the control row to prevent conflicting operations
         control = get_queue_control(db)
 
         control.is_paused = True
@@ -114,11 +121,13 @@ async def pause_queue(
 
 @router.post("/resume")
 async def resume_queue(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("DOCTOR")
+    )
 ):
 
     try:
-        # Use the same lock as call-next and token generation
         control = get_queue_control(db)
 
         control.is_paused = False
