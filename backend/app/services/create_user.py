@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from backend.app.database import SessionLocal
 from backend.app.models.user import User
+from backend.app.models.patient import Patient
 from backend.app.services.security import hash_password
 
 
@@ -41,19 +42,46 @@ def create_user():
         print("2. RECEPTIONIST")
         print("3. DOCTOR")
 
-        role_choice = input("Select role (1/2/3): ").strip()
-
         role_map = {
             "1": "PATIENT",
             "2": "RECEPTIONIST",
             "3": "DOCTOR"
         }
 
+        role_choice = input("Select role (1/2/3): ").strip()
         role = role_map.get(role_choice)
 
         if role not in ALLOWED_ROLES:
             print("Invalid role selection.")
             return
+
+        patient_id = None
+
+        if role == "PATIENT":
+
+            try:
+                patient_id = int(
+                    input("Enter existing Patient ID: ")
+                )
+            except ValueError:
+                print("Invalid Patient ID.")
+                return
+
+            patient = db.query(Patient).filter(
+                Patient.id == patient_id
+            ).first()
+
+            if not patient:
+                print("Patient record not found.")
+                return
+
+            existing_link = db.query(User).filter(
+                User.patient_id == patient_id
+            ).first()
+
+            if existing_link:
+                print("This patient already has a user account.")
+                return
 
         password = getpass("Enter password: ")
         confirm_password = getpass("Confirm password: ")
@@ -70,6 +98,7 @@ def create_user():
             username=username,
             password_hash=hash_password(password),
             role=role,
+            patient_id=patient_id,
             is_active=True
         )
 
@@ -80,9 +109,12 @@ def create_user():
         print("Username:", new_user.username)
         print("Role:", new_user.role)
 
+        if patient_id is not None:
+            print("Linked Patient ID:", patient_id)
+
     except IntegrityError:
         db.rollback()
-        print("Username already exists.")
+        print("Username or patient account link already exists.")
 
     except SQLAlchemyError:
         db.rollback()

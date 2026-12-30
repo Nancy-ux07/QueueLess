@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError, IntegrityError
 
 from backend.app.database import get_db
+from backend.app.dependencies import get_current_user, require_roles
 from backend.app.models.patient import Patient
+from backend.app.models.user import User
 from backend.app.models.token import Token
 from backend.app.models.queue_control import QueueControl
 from backend.app.services.connection_manager import manager
@@ -58,15 +60,34 @@ def get_queue_control(db: Session):
     return control
 
 
+def verify_token_access(current_user: User, token: Token):
+
+    if current_user.role == "PATIENT":
+
+        if current_user.patient_id != token.patient_id:
+            raise HTTPException(
+                status_code=404,
+                detail="Token not found for this account"
+            )
+
+    elif current_user.role not in {"DOCTOR", "RECEPTIONIST"}:
+
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have permission to access this token"
+        )
+
+
 # ---------------- 1. CALL NEXT PATIENT ----------------
 
 @router.post("/call-next")
 async def call_next_patient(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("DOCTOR"))
 ):
 
     try:
-        # Lock queue control to serialize queue operations
+
         control = get_queue_control(db)
 
         if control.is_paused:
@@ -144,11 +165,12 @@ async def call_next_patient(
 )
 async def generate_token(
     patient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("RECEPTIONIST"))
 ):
 
     try:
-        # Serialize token generation using queue control lock
+
         control = get_queue_control(db)
 
         patient = db.query(Patient).filter(
@@ -223,12 +245,16 @@ async def generate_token(
 
 @router.get("/today")
 def get_todays_queue(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("RECEPTIONIST", "DOCTOR")
+    )
 ):
 
     today = date.today()
 
     try:
+
         queue = (
             db.query(Token, Patient)
             .join(Patient, Token.patient_id == Patient.id)
@@ -268,10 +294,12 @@ def get_todays_queue(
 @router.post("/{token_id}/complete")
 async def complete_consultation(
     token_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("DOCTOR"))
 ):
 
     try:
+
         token = db.query(Token).filter(
             Token.id == token_id
         ).with_for_update().first()
@@ -340,10 +368,12 @@ async def complete_consultation(
 @router.post("/{token_id}/cancel")
 async def cancel_token(
     token_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("RECEPTIONIST"))
 ):
 
     try:
+
         token = db.query(Token).filter(
             Token.id == token_id
         ).with_for_update().first()
@@ -397,10 +427,14 @@ async def cancel_token(
 
 @router.get("/history")
 def get_consultation_history(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("RECEPTIONIST", "DOCTOR")
+    )
 ):
 
     try:
+
         history = (
             db.query(Token, Patient)
             .join(Patient, Token.patient_id == Patient.id)
@@ -454,10 +488,14 @@ def get_consultation_history(
 
 @router.get("/average-duration")
 def get_average_duration_endpoint(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("RECEPTIONIST", "DOCTOR")
+    )
 ):
 
     try:
+
         average_minutes = get_average_duration(db)
 
         return {
@@ -478,12 +516,14 @@ def get_average_duration_endpoint(
 @router.get("/{token_id}/wait-time")
 def estimate_wait_time(
     token_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
 
     today = date.today()
 
     try:
+
         current_token = db.query(Token).filter(
             Token.id == token_id,
             Token.token_date == today
@@ -494,6 +534,8 @@ def estimate_wait_time(
                 status_code=404,
                 detail="Token not found for today"
             )
+
+        verify_token_access(current_user, current_token)
 
         if current_token.status != "WAITING":
             raise HTTPException(
@@ -551,12 +593,14 @@ def estimate_wait_time(
 @router.get("/{token_id}/status")
 def get_patient_queue_status(
     token_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
 
     today = date.today()
 
     try:
+
         current_token = db.query(Token).filter(
             Token.id == token_id,
             Token.token_date == today
@@ -567,6 +611,8 @@ def get_patient_queue_status(
                 status_code=404,
                 detail="Token not found for today"
             )
+
+        verify_token_access(current_user, current_token)
 
         control = db.query(QueueControl).filter(
             QueueControl.id == 1

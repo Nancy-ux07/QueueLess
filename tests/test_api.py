@@ -9,13 +9,22 @@ from backend.app.dependencies import get_current_user
 
 # ---------------- TEST AUTHENTICATION ----------------
 
+TEST_ROLE = "RECEPTIONIST"
+
+
 def override_current_user():
     return SimpleNamespace(
         id=1,
-        username="test_receptionist",
-        role="RECEPTIONIST",
+        username="test_user",
+        role=TEST_ROLE,
+        patient_id=None,
         is_active=True
     )
+
+
+def set_test_role(role):
+    global TEST_ROLE
+    TEST_ROLE = role
 
 
 app.dependency_overrides[get_current_user] = override_current_user
@@ -26,6 +35,8 @@ client = TestClient(app)
 # ---------------- TEST HELPERS ----------------
 
 def create_patient_and_token():
+
+    set_test_role("RECEPTIONIST")
 
     patient_response = client.post(
         "/patients/",
@@ -70,6 +81,8 @@ def test_health():
 
 def test_register_patient():
 
+    set_test_role("RECEPTIONIST")
+
     response = client.post(
         "/patients/",
         json={
@@ -89,6 +102,8 @@ def test_register_patient():
 
 def test_register_patient_invalid_phone():
 
+    set_test_role("RECEPTIONIST")
+
     response = client.post(
         "/patients/",
         json={
@@ -101,6 +116,8 @@ def test_register_patient_invalid_phone():
 
 
 def test_get_all_patients():
+
+    set_test_role("RECEPTIONIST")
 
     response = client.get("/patients/")
 
@@ -116,6 +133,8 @@ def test_get_all_patients():
 # ---------------- TOKEN GENERATION TESTS ----------------
 
 def test_generate_token():
+
+    set_test_role("RECEPTIONIST")
 
     patient_response = client.post(
         "/patients/",
@@ -145,12 +164,16 @@ def test_generate_token():
 
 def test_generate_token_invalid_patient():
 
+    set_test_role("RECEPTIONIST")
+
     response = client.post("/tokens/99999999")
 
     assert response.status_code == 404
 
 
 def test_get_today_tokens():
+
+    set_test_role("RECEPTIONIST")
 
     response = client.get("/tokens/today")
 
@@ -172,6 +195,8 @@ def test_call_next_patient():
 
     create_patient_and_token()
 
+    set_test_role("DOCTOR")
+
     response = client.post("/tokens/call-next")
 
     assert response.status_code == 200
@@ -189,6 +214,8 @@ def test_call_next_patient():
 def test_complete_consultation():
 
     create_patient_and_token()
+
+    set_test_role("DOCTOR")
 
     call_response = client.post("/tokens/call-next")
 
@@ -213,6 +240,8 @@ def test_complete_waiting_token():
 
     token = create_patient_and_token()
 
+    set_test_role("DOCTOR")
+
     token_id = token["token_id"]
 
     response = client.post(
@@ -224,6 +253,8 @@ def test_complete_waiting_token():
 
 def test_complete_invalid_token():
 
+    set_test_role("DOCTOR")
+
     response = client.post("/tokens/99999999/complete")
 
     assert response.status_code == 404
@@ -234,6 +265,8 @@ def test_complete_invalid_token():
 def test_cancel_token():
 
     token = create_patient_and_token()
+
+    set_test_role("RECEPTIONIST")
 
     token_id = token["token_id"]
 
@@ -253,11 +286,15 @@ def test_cancel_in_progress_token():
 
     create_patient_and_token()
 
+    set_test_role("DOCTOR")
+
     call_response = client.post("/tokens/call-next")
 
     assert call_response.status_code == 200
 
     token_id = call_response.json()["token_id"]
+
+    set_test_role("RECEPTIONIST")
 
     response = client.post(
         f"/tokens/{token_id}/cancel"
@@ -268,6 +305,8 @@ def test_cancel_in_progress_token():
 
 def test_cancel_invalid_token():
 
+    set_test_role("RECEPTIONIST")
+
     response = client.post("/tokens/99999999/cancel")
 
     assert response.status_code == 404
@@ -276,6 +315,8 @@ def test_cancel_invalid_token():
 # ---------------- HISTORY AND DURATION TESTS ----------------
 
 def test_consultation_history():
+
+    set_test_role("RECEPTIONIST")
 
     response = client.get("/tokens/history")
 
@@ -289,6 +330,8 @@ def test_consultation_history():
 
 
 def test_average_consultation_duration():
+
+    set_test_role("RECEPTIONIST")
 
     response = client.get("/tokens/average-duration")
 
@@ -305,6 +348,8 @@ def test_average_consultation_duration():
 def test_estimate_wait_time():
 
     token = create_patient_and_token()
+
+    set_test_role("RECEPTIONIST")
 
     token_id = token["token_id"]
 
@@ -324,6 +369,8 @@ def test_estimate_wait_time():
 
 def test_wait_time_invalid_token():
 
+    set_test_role("RECEPTIONIST")
+
     response = client.get(
         "/tokens/99999999/wait-time"
     )
@@ -336,6 +383,8 @@ def test_wait_time_invalid_token():
 def test_patient_queue_status():
 
     token = create_patient_and_token()
+
+    set_test_role("RECEPTIONIST")
 
     token_id = token["token_id"]
 
@@ -355,6 +404,8 @@ def test_patient_queue_status():
 
 
 def test_patient_status_invalid_token():
+
+    set_test_role("RECEPTIONIST")
 
     response = client.get(
         "/tokens/99999999/status"
@@ -391,6 +442,8 @@ def test_pause_queue():
 
 
 def test_call_next_while_paused():
+
+    set_test_role("DOCTOR")
 
     pause_response = client.post("/queue/pause")
 

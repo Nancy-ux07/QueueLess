@@ -1,5 +1,13 @@
 
-from sqlalchemy import Column, Integer, String, DateTime, Boolean
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    DateTime,
+    Boolean,
+    ForeignKey
+)
+from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
 from backend.app.database import Base
@@ -30,6 +38,18 @@ class User(Base):
     role = Column(
         String(20),
         nullable=False
+    )
+
+    patient_id = Column(
+        Integer,
+        ForeignKey("patients.id", ondelete="SET NULL"),
+        unique=True,
+        nullable=True
+    )
+
+    patient = relationship(
+        "Patient",
+        back_populates="user"
     )
 
     is_active = Column(

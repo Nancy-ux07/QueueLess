@@ -17,3 +17,9 @@ class Patient(Base):
         "Token",
         back_populates="patient"
     )
+
+    user = relationship(
+        "User",
+        back_populates="patient",
+        uselist=False
+    )
